@@ -48,6 +48,7 @@ test('each post answers with its own price', () => {
   assert.equal(pickReply(s, { text: 'بكم', postId: '1_10', isNested: true }), 'سعر المتر 320 دينار');
   assert.equal(pickReply(s, { text: 'السعر', postId: '1_11' }), 'عام');
   assert.equal(pickReply(s, { text: 'فيه توصيل', postId: '1_9' }), 'توصيل');
+  assert.equal(pickReply(s, { text: 'بكم وفيه توصيل', postId: '1_9' }), 'سعر المتر 850 دينار\n\nتوصيل');
   assert.equal(pickReply(s, { text: 'حلو', postId: '1_9', isNested: true }), null);
   assert.equal(pickReply(s, { text: 'حلو', postId: '1_9' }), 'عام');
   const any = { ...s, anyComment: true };
