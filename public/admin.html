@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الرد على التعليقات</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5d9d7, #3a403d); --card: light-dark(#fff, #1d2220); --accent: light-dark(#0b6b4f, #5cc9a3); --bad: light-dark(#a92a1c, #ff9a8b); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: light-dark(#f3f5f4, #131716); font: 16px/1.7 system-ui, "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 720px; margin: auto; padding: 24px 16px 96px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; } h2 { font-size: 1.1rem; margin: 32px 0 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+  label { display: block; font-weight: 600; margin-top: 12px; } .card > label:first-child { margin-top: 0; }
+  small { display: block; font-weight: 400; opacity: .75; }
+  input:not([type=checkbox]), textarea { width: 100%; font: inherit; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: inherit; }
+  textarea { min-height: 96px; resize: vertical; }
+  .toggle { display: flex; gap: 10px; align-items: center; } .toggle input { width: 22px; height: 22px; accent-color: var(--accent); }
+  button { font: inherit; min-height: 44px; padding: 6px 18px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+  button.main { background: #0b6b4f; border-color: #0b6b4f; color: #fff; } button.del { color: var(--bad); margin-top: 12px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bar { position: fixed; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 16px; }
+  .bar div { max-width: 688px; margin: auto; display: flex; gap: 14px; align-items: center; }
+  .bad { color: var(--bad); } .good { color: var(--accent); }
+  .post { display: grid; grid-template-columns: 72px 1fr; gap: 6px 12px; align-items: center; } .post img { width: 72px; height: 72px; object-fit: cover; border-radius: 7px; background: var(--line); }
+  .post p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .post form { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; } .post input { flex: 1; min-width: 0; }
+  .job { border-bottom: 1px solid var(--line); padding: 8px 0; overflow-wrap: anywhere; } .job:last-child { border: 0; }
+</style>
+<main>
+  <h1>الرد على التعليقات</h1>
+  <p id="status">جاري التحميل…</p>
+  <h2>سعر كل منشور</h2>
+  <div id="posts"></div>
+  <button type="button" id="more" hidden>منشورات أقدم</button>
+  <h2>الإعدادات</h2>
+  <form id="form">
+    <div class="card">
+      <label class="toggle"><input type="checkbox" id="enabled"> تشغيل الرد التلقائي</label>
+      <label class="toggle"><input type="checkbox" id="anyComment"> أرسل السعر لأي تعليق على منشور ليه سعر</label>
+      <small>لو طفيته، السعر يوصل بس للي يكتب كلمة من كلمات السعر.</small>
+    </div>
+    <div class="card">
+      <label for="priceTemplate">رسالة السعر <small>{price} يتبدل بسعر المنشور.</small></label>
+      <textarea id="priceTemplate" maxlength="1500" required></textarea>
+      <label for="priceKeywords">الكلمات اللي ترسل السعر <small>افصل بينها بفاصلة.</small></label>
+      <input id="priceKeywords" required>
+    </div>
+    <div class="card">
+      <label for="defaultMessage">رسالة لأي تعليق ثاني (اختياري) <small>توصل للتعليقات اللي ما تنطبق عليها أي رسالة ثانية، مثلا على منشور ما حطيتش سعره. خليها فاضية لو ما تبيش.</small></label>
+      <textarea id="defaultMessage" maxlength="2000"></textarea>
+      <label for="publicReply">رد علني تحت التعليق (اختياري) <small>مثلا: تم الرد على الخاص</small></label>
+      <input id="publicReply" maxlength="1000">
+    </div>
+    <h2>رسائل لكلمات ثانية</h2>
+    <div id="rules"></div>
+    <button type="button" id="add">إضافة رسالة</button>
+  </form>
+  <h2>آخر الرسائل</h2>
+  <div class="card" id="jobs"></div>
+</main>
+<div class="bar"><div><button class="main" form="form" id="save" disabled>حفظ</button><span id="note" role="status"></span></div></div>
+<template id="rule">
+  <div class="card rule">
+    <label>الكلمات <small>افصل بينها بفاصلة.</small><input class="keywords" placeholder="التوصيل، العنوان" required></label>
+    <label>الرسالة<textarea class="message" maxlength="2000" required></textarea></label>
+    <button type="button" class="del">حذف</button>
+  </div>
+</template>
+<script>
+const $ = (id) => document.getElementById(id);
+const time = (t) => new Date(t).toLocaleString('ar-LY');
+const label = { sent: 'وصلت', failed: 'فشلت', pending: 'قيد الإرسال' };
+
+function addRule(rule = { keywords: [], message: '' }) {
+  const el = $('rule').content.firstElementChild.cloneNode(true);
+  el.querySelector('.keywords').value = rule.keywords.join('، ');
+  el.querySelector('.message').value = rule.message;
+  el.querySelector('.del').onclick = () => { el.remove(); note('غير محفوظ'); };
+  $('rules').append(el);
+  return el;
+}
+function note(text, cls = '') { $('note').textContent = text; $('note').className = cls; }
+
+const split = (v) => v.split(/[,،]/).map((k) => k.trim()).filter(Boolean);
+let prices = {}, next = '';
+
+function put(path, body) {
+  return fetch(path, { method: 'PUT', headers: { 'x-admin': '1' }, body: JSON.stringify(body) });
+}
+
+function addPost(post) {
+  const el = document.createElement('div');
+  el.className = 'card post';
+  const img = document.createElement('img');
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  if (post.picture) img.src = post.picture;
+  const text = document.createElement('p');
+  text.textContent = post.text || '(منشور بدون نص)';
+  const form = document.createElement('form');
+  const input = document.createElement('input');
+  input.placeholder = 'السعر، مثلا 850';
+  input.setAttribute('aria-label', 'سعر: ' + text.textContent.slice(0, 80));
+  input.value = prices[post.id]?.price ?? '';
+  const save = document.createElement('button');
+  save.textContent = 'حفظ السعر';
+  const out = document.createElement('span');
+  out.setAttribute('role', 'status');
+  input.oninput = () => { out.textContent = ''; };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      const res = await put('/api/price', { postId: post.id, price: input.value });
+      const data = await res.json();
+      out.className = res.ok ? 'good' : 'bad';
+      out.textContent = res.ok ? 'تم' : data.error;
+    } catch { out.className = 'bad'; out.textContent = 'ما تمش الحفظ'; }
+    save.disabled = false;
+  };
+  form.append(input, save, out);
+  el.append(img, text, form);
+  $('posts').append(el);
+}
+
+async function loadPosts() {
+  $('more').disabled = true;
+  const msg = document.createElement('p');
+  msg.textContent = 'جاري تحميل المنشورات…';
+  $('posts').append(msg);
+  try {
+    const res = await fetch('/api/posts?after=' + encodeURIComponent(next));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    msg.remove();
+    data.posts.forEach(addPost);
+    if (!$('posts').childElementCount) { msg.textContent = 'ما فيه منشورات.'; $('posts').append(msg); }
+    next = data.next;
+    $('more').hidden = !next;
+  } catch (err) {
+    msg.className = 'bad';
+    msg.textContent = 'تعذر تحميل المنشورات. ' + err.message;
+  }
+  $('more').disabled = false;
+}
+$('more').onclick = loadPosts;
+
+function showStatus({ status, jobs }) {
+  $('status').className = status.connected ? 'good' : 'bad';
+  $('status').textContent = status.connected
+    ? 'الصفحة مربوطة. ' + (status.lastWebhook ? 'آخر إشعار من فيسبوك: ' + time(status.lastWebhook) : 'مازال ما وصل أي إشعار من فيسبوك.')
+    : 'الصفحة غير مربوطة. ' + status.connectionError;
+  $('jobs').replaceChildren(...(jobs.length ? jobs : [null]).map((j) => {
+    const el = document.createElement('div');
+    el.className = 'job';
+    if (!j) { el.textContent = 'مازال ما فيه رسائل.'; return el; }
+    const state = document.createElement('strong');
+    state.textContent = label[j.status];
+    state.className = j.status === 'failed' ? 'bad' : 'good';
+    const info = document.createElement('small');
+    info.textContent = time(j.at) + (j.error ? ' | ' + j.error : '');
+    el.append(state, ' ', (j.userName || 'زبون') + ': ' + (j.text || '(بدون نص)'), info);
+    return el;
+  }));
+}
+
+async function load(first) {
+  try {
+    const res = await fetch('/api/state');
+    if (!res.ok) throw new Error();
+    const state = await res.json();
+    showStatus(state);
+    if (!first) return;
+    const s = state.settings;
+    $('enabled').checked = s.enabled;
+    $('anyComment').checked = s.anyComment;
+    $('defaultMessage').value = s.defaultMessage;
+    $('publicReply').value = s.publicReply;
+    $('priceTemplate').value = s.priceTemplate;
+    $('priceKeywords').value = s.priceKeywords.join('، ');
+    s.rules.forEach((r) => addRule(r));
+    prices = s.prices;
+    loadPosts();
+    $('save').disabled = false;
+  } catch {
+    $('status').className = 'bad';
+    $('status').textContent = 'تعذر الاتصال بالمنظومة. حدّث الصفحة.';
+  }
+}
+
+$('add').onclick = () => { addRule().querySelector('.keywords').focus(); note('غير محفوظ'); };
+$('form').oninput = () => note('غير محفوظ');
+$('form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('save').disabled = true;
+  const body = {
+    enabled: $('enabled').checked,
+    anyComment: $('anyComment').checked,
+    defaultMessage: $('defaultMessage').value,
+    publicReply: $('publicReply').value,
+    priceTemplate: $('priceTemplate').value,
+    priceKeywords: split($('priceKeywords').value),
+    rules: [...document.querySelectorAll('.rule')].map((el) => ({
+      keywords: split(el.querySelector('.keywords').value),
+      message: el.querySelector('.message').value,
+    })),
+  };
+  try {
+    const res = await put('/api/settings', body);
+    const data = await res.json();
+    note(res.ok ? 'تم الحفظ' : data.error, res.ok ? 'good' : 'bad');
+  } catch { note('ما تمش الحفظ. جرب مرة ثانية.', 'bad'); }
+  $('save').disabled = false;
+};
+load(true);
+setInterval(() => load(false), 15000);
+</script>
+</html>
